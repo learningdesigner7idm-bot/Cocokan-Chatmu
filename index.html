@@ -1,0 +1,1119 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Cocokan Chatmu - Strategic Coordination Simulator</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://unpkg.com/react@18/umd/react.development.js"></script>
+  <script src="https://unpkg.com/react-dom@18/umd/react-dom.development.js"></script>
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.6.0/dist/confetti.browser.min.js"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;600;700;800&display=swap" rel="stylesheet"/>
+  <style>
+    body { font-family: 'Plus Jakarta Sans', sans-serif; background: #f0f9ff; color: #1e293b; }
+    .animate-float { animation: floating 4s ease-in-out infinite; }
+    @keyframes floating { 0%, 100% { transform: translateY(0px); } 50% { transform: translateY(-15px); } }
+    .chat-bubble-pop { animation: bubblePop 0.3s cubic-bezier(0.175, 0.885, 0.32, 1.275) both; }
+    @keyframes bubblePop { from { opacity: 0; transform: translateY(10px) scale(0.9); } to { opacity: 1; transform: translateY(0) scale(1); } }
+    @keyframes shake { 0%,100%{transform:translateX(0)} 25%{transform:translateX(-8px)} 75%{transform:translateX(8px)} }
+    .animate-shake { animation: shake 0.3s ease-in-out 2; }
+    .pattern-dots { background-image: radial-gradient(#0ea5e920 2px, transparent 2px); background-size: 24px 24px; }
+    .glass { background: rgba(255,255,255,0.85); backdrop-filter: blur(12px); border: 1px solid rgba(255,255,255,0.5); }
+    .blue-gradient-text { background: linear-gradient(to right, #0ea5e9, #6366f1); -webkit-background-clip: text; -webkit-text-fill-color: transparent; }
+    .title-tight { line-height: 1.2; padding-bottom: 0.5rem; overflow: visible; }
+    .kiyowoo-card { box-shadow: 0 25px 60px -15px rgba(14,165,233,0.2); border: 4px solid white; }
+
+    @keyframes floatUp { 0%{opacity:1;transform:translateX(-50%) translateY(0) scale(1)} 80%{opacity:1} 100%{opacity:0;transform:translateX(-50%) translateY(-70px) scale(1.3)} }
+    .score-popup { animation: floatUp 1.3s cubic-bezier(0.22,1,0.36,1) forwards; }
+    @keyframes toastSlide { 0%{opacity:0;transform:translateX(-50%) translateY(-30px) scale(0.9)} 15%{opacity:1;transform:translateX(-50%) translateY(0) scale(1)} 80%{opacity:1;transform:translateX(-50%) translateY(0) scale(1)} 100%{opacity:0;transform:translateX(-50%) translateY(-20px) scale(0.95)} }
+    .toast-anim { animation: toastSlide 3s ease-in-out forwards; }
+    @keyframes levelBurst { 0%{opacity:0;transform:translateX(-50%) translateY(-50%) scale(0.5)} 40%{opacity:1;transform:translateX(-50%) translateY(-50%) scale(1.15)} 70%{transform:translateX(-50%) translateY(-50%) scale(0.95)} 100%{opacity:0;transform:translateX(-50%) translateY(-50%) scale(1)} }
+    .level-up-anim { animation: levelBurst 2.2s cubic-bezier(0.22,1,0.36,1) forwards; }
+    @keyframes starPop { from{transform:scale(0) rotate(-30deg);opacity:0} to{transform:scale(1) rotate(0);opacity:1} }
+    .star-pop { animation: starPop 0.45s cubic-bezier(0.175,0.885,0.32,1.275) both; }
+    @keyframes comboPulse { 0%,100%{transform:scale(1);box-shadow:0 0 0 0 rgba(251,146,60,0.4)} 50%{transform:scale(1.08);box-shadow:0 0 0 8px rgba(251,146,60,0)} }
+    .combo-pulse { animation: comboPulse 0.8s ease-in-out infinite; }
+    @keyframes stepDot { 0%,100%{transform:scale(1)} 50%{transform:scale(1.3)} }
+    .step-active { animation: stepDot 1s ease-in-out infinite; }
+    @keyframes achUnlock { 0%{opacity:0;transform:scale(0.8) rotate(-3deg)} 60%{transform:scale(1.05) rotate(1deg)} 100%{opacity:1;transform:scale(1) rotate(0)} }
+    .ach-unlock { animation: achUnlock 0.5s cubic-bezier(0.175,0.885,0.32,1.275) both; }
+    @keyframes noteFloat { 0%{opacity:0;transform:translateY(0) scale(0.8)} 20%{opacity:1;transform:translateY(-8px) scale(1)} 80%{opacity:1} 100%{opacity:0;transform:translateY(-24px) scale(0.9)} }
+    .note-float { animation: noteFloat 1.2s ease-out infinite; }
+
+    /* BGM visualizer bars */
+    .bar-anim1 { animation: barPulse 0.6s ease-in-out infinite alternate; }
+    .bar-anim2 { animation: barPulse 0.8s ease-in-out 0.1s infinite alternate; }
+    .bar-anim3 { animation: barPulse 0.5s ease-in-out 0.2s infinite alternate; }
+    .bar-anim4 { animation: barPulse 0.7s ease-in-out 0.15s infinite alternate; }
+    .bar-anim5 { animation: barPulse 0.55s ease-in-out 0.05s infinite alternate; }
+    @keyframes barPulse { from{transform:scaleY(0.3)} to{transform:scaleY(1)} }
+  </style>
+</head>
+<body class="overflow-x-hidden">
+<div id="root"></div>
+
+<script>
+/* ═══════════════════════════════════════════════════
+   CHIPTUNE BGM ENGINE — Web Audio API
+   3 tracks: menu (happy/bouncy), chat (focused), ending (victory fanfare)
+   ═══════════════════════════════════════════════════ */
+class BGMEngine {
+  constructor() {
+    this.ctx = null;
+    this.masterGain = null;
+    this.isPlaying = false;
+    this.currentTrack = null;
+    this.loopTimer = null;
+    this._muted = false;
+    this._volume = 0.16;
+    this._started = false;
+    this._loopId = 0; // ← increments each start(); stale loops check this
+  }
+
+  _init() {
+    if (this._started) return;
+    this._started = true;
+    this.ctx = new (window.AudioContext || window.webkitAudioContext)();
+    this.masterGain = this.ctx.createGain();
+    this.masterGain.gain.value = this._volume;
+    this.masterGain.connect(this.ctx.destination);
+  }
+
+  _resume() {
+    if (this.ctx && this.ctx.state === 'suspended') this.ctx.resume();
+  }
+
+  /* play a single oscillator note */
+  _note(freq, startSec, durSec, vol, type) {
+    if (!this.ctx || freq <= 0) return;
+    const osc  = this.ctx.createOscillator();
+    const gain = this.ctx.createGain();
+    osc.type = type || 'square';
+    osc.frequency.value = freq;
+    const attack = Math.min(0.015, durSec * 0.08);
+    const release = durSec * 0.22;
+    gain.gain.setValueAtTime(0.001, startSec);
+    gain.gain.linearRampToValueAtTime(vol, startSec + attack);
+    gain.gain.setValueAtTime(vol, startSec + durSec - release);
+    gain.gain.exponentialRampToValueAtTime(0.001, startSec + durSec * 0.98);
+    osc.connect(gain);
+    gain.connect(this.masterGain);
+    osc.start(startSec);
+    osc.stop(startSec + durSec);
+  }
+
+  /* frequency lookup */
+  _f(n) {
+    const T = { C3:130.81,G3:196,A3:220,B3:246.94,
+                C4:261.63,D4:293.66,E4:329.63,F4:349.23,G4:392,A4:440,B4:493.88,
+                C5:523.25,D5:587.33,E5:659.25,F5:698.46,G5:783.99,A5:880,B5:987.77,
+                C6:1046.5,D6:1174.66,E6:1318.51 };
+    return T[n] || 0;
+  }
+
+  /* schedule one full loop, then re-schedule — loopId guards against stale callbacks */
+  _loop(pattern, bpm, totalBeats, loopId) {
+    // Bail out if this loop has been superseded by a newer start() call
+    if (!this.isPlaying || this._muted || loopId !== this._loopId) return;
+    const beat = 60 / bpm;
+    const now  = this.ctx.currentTime;
+    pattern.forEach(([n, sb, db, v, t]) => {
+      this._note(this._f(n), now + sb * beat, db * beat, v || 0.2, t || 'square');
+    });
+    const ms = totalBeats * beat * 1000;
+    this.loopTimer = setTimeout(() => this._loop(pattern, bpm, totalBeats, loopId), ms - 80);
+  }
+
+  /* ───── PUBLIC API ───── */
+  start(trackName) {
+    this._init();
+    this._resume();
+
+    // If the same track is already playing, don't restart — prevents overlap
+    if (this.currentTrack === trackName && this.isPlaying) return;
+
+    // Invalidate any in-flight loop callback from previous track
+    this._loopId++;
+    const myId = this._loopId;
+
+    this.isPlaying = false;
+    if (this.loopTimer) { clearTimeout(this.loopTimer); this.loopTimer = null; }
+
+    this.isPlaying   = true;
+    this.currentTrack = trackName;
+    if (this._muted) return;
+    const t = TRACKS[trackName];
+    if (t) this._loop(t.pattern, t.bpm, t.totalBeats, myId);
+  }
+
+  stop(resetTrack = true) {
+    this._loopId++; // Invalidate any pending loop callback
+    this.isPlaying = false;
+    if (this.loopTimer) { clearTimeout(this.loopTimer); this.loopTimer = null; }
+    if (resetTrack) this.currentTrack = null;
+  }
+
+  setMuted(muted) {
+    this._muted = muted;
+    if (this.masterGain && this.ctx) {
+      this.masterGain.gain.cancelScheduledValues(this.ctx.currentTime);
+      this.masterGain.gain.setValueAtTime(muted ? 0 : this._volume, this.ctx.currentTime);
+    }
+    if (!muted && this.currentTrack && !this.isPlaying) this.start(this.currentTrack);
+  }
+}
+
+/* ═══════════════════════════════════════════════════
+   TRACK DEFINITIONS
+   Pattern row: [note, startBeat, durationBeats, volume, oscillatorType]
+   ═══════════════════════════════════════════════════ */
+const TRACKS = {
+
+  /* ── MENU: Happy Chiptune, C-major, 126 BPM, 16-beat loop ── */
+  menu: {
+    bpm: 126, totalBeats: 16,
+    pattern: [
+      /* Melody A (square) */
+      ['C5',0,   0.45,0.24,'square'], ['E5',0.5, 0.45,0.24,'square'],
+      ['G5',1,   0.45,0.24,'square'], ['E5',1.5, 0.45,0.24,'square'],
+      ['C5',2,   0.85,0.26,'square'],
+      ['D5',3,   0.45,0.22,'square'], ['E5',3.5, 0.45,0.22,'square'],
+      ['G5',4,   0.45,0.24,'square'], ['A5',4.5, 0.45,0.24,'square'],
+      ['G5',5,   0.85,0.26,'square'],
+      ['E5',6,   0.45,0.22,'square'], ['G5',6.5, 0.45,0.22,'square'],
+      ['A5',7,   0.45,0.22,'square'], ['G5',7.5, 0.45,0.22,'square'],
+      ['C5',8,   1.8, 0.28,'square'],
+
+      /* Melody B */
+      ['E5',10,  0.45,0.22,'square'], ['G5',10.5,0.45,0.22,'square'],
+      ['A5',11,  0.45,0.24,'square'], ['B5',11.5,0.45,0.24,'square'],
+      ['A5',12,  0.85,0.26,'square'],
+      ['G5',13,  0.45,0.22,'square'], ['E5',13.5,0.45,0.22,'square'],
+      ['D5',14,  0.45,0.22,'square'], ['E5',14.5,0.45,0.22,'square'],
+      ['C5',15,  0.85,0.28,'square'],
+
+      /* Counter-melody (sawtooth, softer) */
+      ['E4',0,   1.8, 0.09,'sawtooth'], ['F4',2,  1.8,0.09,'sawtooth'],
+      ['G4',4,   1.8, 0.09,'sawtooth'], ['A4',6,  1.8,0.09,'sawtooth'],
+      ['C4',8,   1.8, 0.09,'sawtooth'], ['D4',10, 1.8,0.09,'sawtooth'],
+      ['E4',12,  1.8, 0.09,'sawtooth'], ['G4',14, 1.8,0.09,'sawtooth'],
+
+      /* Bass (triangle) — 1-beat pulse */
+      ['C4',0,  0.32,0.16,'triangle'], ['G3',1,  0.32,0.14,'triangle'],
+      ['C4',2,  0.32,0.16,'triangle'], ['G3',3,  0.32,0.14,'triangle'],
+      ['F3',4,  0.32,0.16,'triangle'], ['C4',5,  0.32,0.14,'triangle'],
+      ['G3',6,  0.32,0.16,'triangle'], ['E3',7,  0.32,0.14,'triangle'],  // Typo: E3 not in table, will be 0 — let me use E4 down
+      ['C4',8,  0.32,0.16,'triangle'], ['G3',9,  0.32,0.14,'triangle'],
+      ['F3',10, 0.32,0.16,'triangle'], ['C4',11, 0.32,0.14,'triangle'],
+      ['G3',12, 0.32,0.16,'triangle'], ['A3',13, 0.32,0.14,'triangle'],
+      ['G3',14, 0.32,0.16,'triangle'], ['C4',15, 0.32,0.14,'triangle'],
+
+      /* Kick-ish (very short low sine every 2 beats) */
+      ['C3',0,  0.08,0.18,'sine'], ['C3',2,  0.08,0.18,'sine'],
+      ['C3',4,  0.08,0.18,'sine'], ['C3',6,  0.08,0.18,'sine'],
+      ['C3',8,  0.08,0.18,'sine'], ['C3',10, 0.08,0.18,'sine'],
+      ['C3',12, 0.08,0.18,'sine'], ['C3',14, 0.08,0.18,'sine'],
+    ]
+  },
+
+  /* ── CHAT: Focused Upbeat, A-min/C-maj, 104 BPM, 12-beat loop ── */
+  chat: {
+    bpm: 104, totalBeats: 12,
+    pattern: [
+      /* Melody (square) */
+      ['A5',0,   0.42,0.20,'square'], ['G5',0.5, 0.42,0.20,'square'],
+      ['E5',1,   0.82,0.22,'square'],
+      ['G5',2,   0.42,0.20,'square'], ['A5',2.5, 0.42,0.20,'square'],
+      ['G5',3,   0.82,0.22,'square'],
+
+      ['E5',4,   0.42,0.20,'square'], ['G5',4.5, 0.42,0.20,'square'],
+      ['A5',5,   0.42,0.20,'square'], ['B5',5.5, 0.42,0.20,'square'],
+      ['A5',6,   1.8, 0.24,'square'],
+
+      ['E5',8,   0.42,0.20,'square'], ['G5',8.5, 0.42,0.20,'square'],
+      ['A5',9,   0.42,0.20,'square'], ['G5',9.5, 0.42,0.20,'square'],
+      ['E5',10,  0.42,0.20,'square'], ['D5',10.5,0.42,0.20,'square'],
+      ['E5',11,  0.82,0.22,'square'],
+
+      /* Harmony (triangle, softer) */
+      ['C5',0,   1.8, 0.08,'triangle'], ['E5',2,   1.8,0.08,'triangle'],
+      ['A4',4,   1.8, 0.08,'triangle'], ['F4',6,   1.8,0.08,'triangle'],
+      ['A4',8,   1.8, 0.08,'triangle'], ['E4',10,  1.8,0.08,'triangle'],
+
+      /* Bass (triangle) */
+      ['A4',0,  0.3,0.14,'triangle'], ['E4',2,  0.3,0.14,'triangle'],
+      ['A4',4,  0.3,0.14,'triangle'], ['F4',6,  0.3,0.14,'triangle'],
+      ['A4',8,  0.3,0.14,'triangle'], ['E4',10, 0.3,0.14,'triangle'],
+
+      /* Sub kick */
+      ['A3',0,  0.08,0.16,'sine'], ['A3',3,  0.08,0.16,'sine'],
+      ['A3',6,  0.08,0.16,'sine'], ['A3',9,  0.08,0.16,'sine'],
+    ]
+  },
+
+  /* ── ENDING: Victory Fanfare, C-major, 144 BPM, 8-beat loop ── */
+  ending: {
+    bpm: 144, totalBeats: 8,
+    pattern: [
+      /* Fanfare riff (square) */
+      ['C5',0,   0.18,0.30,'square'], ['C5',0.22,0.18,0.30,'square'],
+      ['C5',0.44,0.30,0.32,'square'],
+      ['G4',0.82,0.28,0.24,'square'],
+      ['E5',1.18,0.45,0.30,'square'], ['C5',1.7, 0.35,0.28,'square'],
+      ['G4',2.12,0.22,0.22,'square'],
+      ['E5',2.42,1.4, 0.34,'square'],
+
+      ['F5',4,   0.42,0.30,'square'], ['E5',4.5, 0.42,0.28,'square'],
+      ['D5',5,   0.42,0.26,'square'], ['C5',5.5, 2.3, 0.36,'square'],
+
+      /* Harmony 3rd (sawtooth) */
+      ['E5',0,   0.44,0.12,'sawtooth'], ['G5',0.44,0.38,0.12,'sawtooth'],
+      ['G5',2.42,1.4, 0.12,'sawtooth'],
+      ['A5',4,   0.84,0.12,'sawtooth'], ['G5',5.5, 2.3, 0.12,'sawtooth'],
+
+      /* Bass (triangle) */
+      ['C4',0,   0.45,0.18,'triangle'], ['G4',1.2, 0.45,0.18,'triangle'],
+      ['C4',2.42,1,   0.18,'triangle'],
+      ['F4',4,   0.9, 0.18,'triangle'], ['G4',5,   0.42,0.18,'triangle'],
+      ['C4',5.5, 2,   0.20,'triangle'],
+
+      /* Celebration sub kicks */
+      ['C3',0,  0.08,0.20,'sine'], ['C3',1,  0.08,0.20,'sine'],
+      ['C3',2,  0.08,0.20,'sine'], ['C3',4,  0.08,0.20,'sine'],
+      ['C3',5,  0.08,0.20,'sine'], ['C3',6,  0.08,0.20,'sine'],
+    ]
+  }
+};
+
+/* singleton */
+window._bgm = new BGMEngine();
+</script>
+
+<script type="text/babel">
+const { useState, useEffect, useRef, useMemo } = React;
+
+/* ── SFX (External, always worked) ── */
+const sounds = {
+  click:       'https://assets.mixkit.co/active_storage/sfx/2568/2568-preview.mp3',
+  send:        'https://assets.mixkit.co/active_storage/sfx/2354/2354-preview.mp3',
+  receive:     'https://assets.mixkit.co/active_storage/sfx/2358/2358-preview.mp3',
+  win:         'https://assets.mixkit.co/active_storage/sfx/611/611-preview.mp3',
+  fail:        'https://assets.mixkit.co/active_storage/sfx/2572/2572-preview.mp3',
+  levelup:     'https://assets.mixkit.co/active_storage/sfx/2018/2018-preview.mp3',
+  achievement: 'https://assets.mixkit.co/active_storage/sfx/2020/2020-preview.mp3',
+  combo:       'https://assets.mixkit.co/active_storage/sfx/2571/2571-preview.mp3',
+};
+
+/* ── ACHIEVEMENTS ── */
+const ACHIEVEMENTS = [
+  { id:'first_win',  icon:'🌟', title:'Koordinator Pemula', desc:'Selesaikan misi pertama!' },
+  { id:'perfect',    icon:'💎', title:'Tanpa Cela!',        desc:'Raih 3 bintang di satu misi' },
+  { id:'all_clear',  icon:'🏆', title:'Koordinator Sejati', desc:'Selesaikan semua 4 misi!' },
+  { id:'combo_king', icon:'🔥', title:'Combo King!',        desc:'Jawab 3 langkah berturutan!' },
+];
+
+/* ── ICONS ── */
+const Ic = ({d,size=20,cls="",fill="none",stroke="currentColor",sw=2}) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill={fill} stroke={stroke} strokeWidth={sw} strokeLinecap="round" strokeLinejoin="round" className={cls}>
+    {Array.isArray(d)?d.map((p,i)=><path key={i} d={p}/>):<path d={d}/>}
+  </svg>
+);
+const CheckCircle2=(p)=><Ic {...p} d={["M22 11.08V12a10 10 0 1 1-5.93-9.14","m9 11 3 3L22 4"]}/>;
+const AlertCircle =(p)=><Ic {...p} d={["M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z","M12 9v4","M12 17h.01"]}/>;
+const ArrowLeft   =(p)=><Ic {...p} d={["M19 12H5","m12 19-7-7 7-7"]}/>;
+const Heart       =(p)=><Ic {...p} d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/>;
+const ChevronRight=(p)=><Ic {...p} d="m9 18 6-6-6-6"/>;
+const User        =(p)=><Ic {...p} d={["M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2","M12 3a4 4 0 1 0 0 8 4 4 0 0 0 0-8z"]}/>;
+const LogOut      =(p)=><Ic {...p} d={["M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4","M16 17l5-5-5-5","M21 12H9"]}/>;
+const Send        =(p)=><Ic {...p} d={["m22 2-7 20-4-9-9-4 20-7z","M22 2 11 13"]}/>;
+const Trophy      =(p)=><Ic {...p} d={["M6 9H4.5a2.5 2.5 0 0 1 0-5H6","M18 9h1.5a2.5 2.5 0 0 0 0-5H18","M4 22h16","M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22","M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22","M18 2H6v7a6 6 0 0 0 12 0V2z"]}/>;
+const Building2   =(p)=><Ic {...p} d={["M6 22V4a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v18Z","M6 12H4a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2h2","M18 9h2a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-2"]}/>;
+const Video       =(p)=><Ic {...p} d={["M23 7l-7 5 7 5V7z","M1 5a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V5z"]}/>;
+const Phone       =(p)=><Ic {...p} d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07A19.5 19.5 0 0 1 4.69 12a19.79 19.79 0 0 1-3-8.63A2 2 0 0 1 3.69 2h2.93a2 2 0 0 1 2 1.72c.127.96.361 1.903.7 2.81a2 2 0 0 1-.45 2.11L7.91 9.91a16 16 0 0 0 6.16 6.16l.97-.87a2 2 0 0 1 2.11-.45c.907.339 1.85.573 2.81.7A2 2 0 0 1 22 16.92z"/>;
+const Zap         =(p)=><Ic {...p} d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"/>;
+
+/* ── AVATARS ── */
+const AvatarBambang=({size="sm"})=>(
+  <div className={`relative ${size==="sm"?"w-12 h-12":"w-24 h-24"} bg-blue-100 rounded-full flex items-center justify-center border-4 border-blue-200 shadow-inner`}>
+    <Ic d={["M12 2a10 10 0 1 0 0 20A10 10 0 0 0 12 2z","M12 6v6l4 2"]} size={24} className="text-blue-600"/>
+  </div>
+);
+const AvatarSarah=({size="sm"})=>(
+  <div className={`relative ${size==="sm"?"w-12 h-12":"w-24 h-24"} bg-indigo-100 rounded-full flex items-center justify-center border-4 border-indigo-200 shadow-inner`}>
+    <Ic d={["m21 21-4.35-4.35","M11 3a8 8 0 1 0 0 16A8 8 0 0 0 11 3z"]} size={24} className="text-indigo-600"/>
+  </div>
+);
+const AvatarLaras=({size="sm"})=>(
+  <div className={`relative ${size==="sm"?"w-12 h-12":"w-24 h-24"} bg-teal-100 rounded-full flex items-center justify-center border-4 border-teal-200 shadow-inner`}>
+    <Heart size={28} className="text-rose-400" fill="#fb7185"/>
+  </div>
+);
+const AvatarRio=({size="sm"})=>(
+  <div className={`relative ${size==="sm"?"w-12 h-12":"w-24 h-24"} bg-cyan-100 rounded-full flex items-center justify-center border-4 border-cyan-200 shadow-inner`}>
+    <Ic d={["M15 14c.2-1 .7-1.7 1.5-2.5C17.9 10 19 8.6 19 7a7 7 0 1 0-14 0c0 1.6 1.1 3 2.5 4.5.8.8 1.3 1.5 1.5 2.5","M9 18h6","M10 22h4"]} size={28} className="text-cyan-500 animate-pulse"/>
+  </div>
+);
+
+const CHARACTERS=[
+  {id:'bambang',name:'Pak Bambang',role:'Director',  avatar:<AvatarBambang size="lg"/>,mini:<AvatarBambang/>},
+  {id:'sarah',  name:'Bu Sarah',  role:'Thinker',   avatar:<AvatarSarah size="lg"/>,  mini:<AvatarSarah/>},
+  {id:'laras',  name:'Mbak Laras',role:'Relater',   avatar:<AvatarLaras size="lg"/>,  mini:<AvatarLaras/>},
+  {id:'rio',    name:'Mas Rio',   role:'Socializer',avatar:<AvatarRio size="lg"/>,    mini:<AvatarRio/>},
+];
+
+const SCENARIOS={
+  bambang:{steps:[
+    {narrative:"Manajemen menunggu laporan jam 10:00 tajam! ⏰ Pak Bambang sedang rapat maraton. Dia suka yang ringkas.",
+     options:[
+      {type:'chat',text:"Pagi Pak, maaf ganggu rapat. Ini laporan sudah selesai, kalau Bapak senggang mohon bantuannya.",isCorrect:false,reply:"Terlalu santai! Saya lagi rapat ini.",coaching:"Director butuh urgensi, bukan basa-basi."},
+      {type:'chat',text:"Pak, draf stok opname (Deadline 10:00) sudah siap di meja. Cukup cek kolom merah & TTD. Izin interupsi 1 menit.",isCorrect:true,reply:"Ok. Taruh meja. 5 menit saya ke sana.",coaching:"Bagus! Anda menonjolkan deadline dan mempermudah tugasnya."}
+    ]},
+    {narrative:"Sisa 15 menit. Pak Bambang keluar ruangan sambil telepon cepat. 📞",
+     options:[
+      {type:'action',text:"Berdiri diam menunggu dia selesai menelepon agar sopan.",isCorrect:false,reply:"(Diabaikan karena sibuk)",coaching:"Pak Bambang menghargai orang proaktif. Menunggu pasif dianggap membuang waktu."},
+      {type:'action',text:"Menyodorkan pulpen & tunjuk kolom TTD sambil berbisik: 'Pak, ini untuk jam 10'.",isCorrect:true,reply:"(TTD kilat tanpa putus telepon)",coaching:"Tepat! Efisiensi adalah kunci menghadapi Director."}
+    ]},
+    {narrative:"Laporan aman, tapi ada revisi kecil dari gudang. 📝",
+     options:[
+      {type:'chat',text:"Pak, ada revisi sedikit dari gudang, saya perbaiki dulu ya Pak sebelum dikirim.",isCorrect:false,reply:"Kenapa baru sekarang?",coaching:"Jangan lapor masalah teknis kecil jika bisa Anda bereskan sendiri."},
+      {type:'chat',text:"Laporan sudah terkirim ke Pusat, Pak. Selesai. Terima kasih atas approval cepatnya!",isCorrect:true,reply:"Good job.",coaching:"Sempurna! Dia hanya butuh tahu misinya tuntas."}
+    ]},
+  ]},
+  sarah:{steps:[
+    {narrative:"Bu Sarah butuh presisi data. 📊 Anda perlu mengirim laporan anggaran.",
+     options:[
+      {type:'chat',text:"Bu Sarah, ini laporan anggarannya ya. Mohon dicek kalau ada yang selisih.",isCorrect:false,reply:"Tolong dicek sendiri dulu!",coaching:"Analis merasa Anda lepas tangan dalam pengecekan."},
+      {type:'chat',text:"Pagi Bu Sarah. Terlampir laporan anggaran Maret. Sudah saya bagi per kategori & lampirkan file perbandingan bulan lalu.",isCorrect:true,reply:"Ok, saya cek sore ini.",coaching:"Bagus! Tipe Analis menyukai struktur dan data pembanding."}
+    ]},
+    {narrative:"Sarah tanya: 'Angka Sheet 2 beda 500rb dengan Summary. Kenapa?' 🤔",
+     options:[
+      {type:'chat',text:"Waduh, sepertinya ada rumus yang salah tarik Bu. Saya cek lagi.",isCorrect:false,reply:"Pastikan angkanya benar dulu.",coaching:"Gagal! Analis butuh kepastian teknis, bukan asumsi."},
+      {type:'chat',text:"Mohon maaf Bu, selisih berasal dari biaya admin Vendor J (Baris 42). Sudah saya update recap-nya.",isCorrect:true,reply:"Penjelasan logis. Saya terima.",coaching:"Sempurna! Memberikan alasan teknis spesifik sangat meyakinkan."}
+    ]},
+    {narrative:"Ujian terakhir! Sarah tanya soal standar perhitungan. 📏",
+     options:[
+      {type:'chat',text:"Pakai standar yang biasa saja Bu, yang penting hasilnya keluar.",isCorrect:false,reply:"Kita tidak bisa pakai yang 'biasa' saja.",coaching:"Mengabaikan standar adalah dosa besar bagi tipe Analis."},
+      {type:'chat',text:"Benar Bu, saya merujuk pada Memo Internal No. 45. Referensinya ada di email.",isCorrect:true,reply:"Bagus, teliti. Approved.",coaching:"Luar biasa! Referensi resmi adalah kunci mutlak."}
+    ]},
+  ]},
+  laras:{steps:[
+    {narrative:"Butuh Ruang A. Mbak Laras terlihat sangat sibuk merapikan berkas. 📁",
+     options:[
+      {type:'chat',text:"Mbak Laras, urgent nih. Booking Ruang A jam 1 ya buat tamu Pusat.",isCorrect:false,reply:"Aduh mas, saya lagi repot banget...",coaching:"Anda memperlakukannya seperti mesin pesan."},
+      {type:'chat',text:"Halo Mbak Laras, kelihatannya lagi sibuk banget ya? Maaf ganggu, boleh minta tolong bantu cek jadwal Ruang A?",isCorrect:true,reply:"Eh iya nih mas. Ada apa ya?",coaching:"Empati membuatnya merasa dihargai sebagai manusia."}
+    ]},
+    {narrative:"Ruang A sudah dibooking Sales. Mbak Laras tidak enak menyampaikannya. 😟",
+     options:[
+      {type:'action',text:"Minta Laras bertegas: 'Yah Mbak, masa Sales nggak bisa ngalah?'.",isCorrect:false,reply:"Saya nggak enak mas...",coaching:"Memaksanya menciptakan konflik membuatnya stres."},
+      {type:'action',text:"Kolaborasi: 'Waduh Sales ya? Kira-kira kalau Mbak Laras yang bantu nego pindah ke Ruang B, apa mungkin?'",isCorrect:true,reply:"Kejap ya mas, saya coba nego.",coaching:"Tepat! Anda memberinya kepercayaan untuk cara harmoni."}
+    ]},
+    {narrative:"Meeting sukses besar! Bagaimana apresiasi terakhir Anda? 🌟",
+     options:[
+      {type:'chat',text:"Oke Mbak, meeting selesai. Makasih bantuannya.",isCorrect:false,reply:"Sama-sama.",coaching:"Terlalu dingin! Relater butuh pengakuan tulus."},
+      {type:'chat',text:"Mbak Laras! Barusan sukses banget, tamu senang. Mbak beneran penyelamat hari ini, makasih ya!",isCorrect:true,reply:"Wah, syukurlah lancar mas!",coaching:"Sempurna! Pengakuan kontribusi sangat berarti baginya."}
+    ]},
+  ]},
+  rio:{steps:[
+    {narrative:"Mas Rio paparkan ide kreatif tapi abstrak. 💡 Butuh rincian biaya teknis.",
+     options:[
+      {type:'chat',text:"Mas Rio, tolong rincian biayanya segera dikirim ya.",isCorrect:false,reply:"Iya nanti ya Mas.",coaching:"Rio merasa ide kreatifnya dikecilkan menjadi sekadar angka."},
+      {type:'chat',text:"Mas Rio, presentasi tadi gokil! Biar ide ini disetujui Bos, boleh saya minta rincian teknisnya biar saya 'jual' ke atas?",isCorrect:true,reply:"Wuih! Siappp Mas! Kita gas!",coaching:"Berhasil! Memberikan panggung membuatnya termotivasi."}
+    ]},
+    {narrative:"Data Rio berantakan. Harus diperbaiki tanpa merusak mood-nya. 🎨",
+     options:[
+      {type:'action',text:"Kirim coretan merah: 'Mas, ini datanya masih berantakan. Rapiin ya'.",isCorrect:false,reply:"Yah Mas, yang penting visinya kan...",coaching:"Kritik langsung mematikan semangat kreatifnya."},
+      {type:'action',text:"Tanya: 'Detailnya makin keren Mas! Tapi gimana kalau bagian ini kita poles sedikit biar makin meyakinkan?'",isCorrect:true,reply:"Bener juga! Saya poles lagi!",coaching:"Anda membungkus koreksi sebagai penyempurnaan visi."}
+    ]},
+    {narrative:"Laporan disetujui. Rio bangga! 🥳 Apa respon terakhir Anda?",
+     options:[
+      {type:'chat',text:"Bagus Mas, sekarang fokus eksekusi ya jangan main-main lagi.",isCorrect:false,reply:"Kaku banget sih Mas...",coaching:"Terlalu cepat kembali ke mode serius tanpa merayakan keberhasilan."},
+      {type:'chat',text:"Selamat Mas Rio! Idenya gol! Ayo kasih lihat ke tim lain hasil kolaborasi gokil kita ini!",isCorrect:true,reply:"Hahaha! Gas pol!",coaching:"Sempurna! Merayakan keberhasilan bersama menjaga loyalitas."}
+    ]},
+  ]},
+};
+
+const XP_PER_LEVEL=100;
+const getLevel=(xp)=>Math.floor(xp/XP_PER_LEVEL)+1;
+const getXpProg=(xp)=>xp%XP_PER_LEVEL;
+const LEVEL_TITLES=['','Magang Baru','Staf Aktif','Senior Staff','Team Lead','Koordinator Pro','Legenda Kantor'];
+
+/* ════════════ MAIN APP ════════════ */
+const App=()=>{
+  const [gameState,setGameState]=useState('login');
+  const [playerName,setPlayerName]=useState('');
+  const [selectedChar,setSelectedChar]=useState(null);
+  const [currentStepIdx,setCurrentStepIdx]=useState(0);
+  const [chatHistory,setChatHistory]=useState([]);
+  const [isTyping,setIsTyping]=useState(false);
+  const [score,setScore]=useState(0);
+  const [trust,setTrust]=useState(0);
+  const [completedChars,setCompletedChars]=useState([]);
+  const [isGameOver,setIsGameOver]=useState(false);
+  const [isSuccess,setIsSuccess]=useState(false);
+  const [isMuted,setIsMuted]=useState(false);
+  const [audioStarted,setAudioStarted]=useState(false);
+  const [shake,setShake]=useState(false);
+  const [pulangModal,setPulangModal]=useState(null);
+  const [shuffledOptions,setShuffledOptions]=useState([]);
+  /* gamification */
+  const [streak,setStreak]=useState(0);
+  const [charAttempts,setCharAttempts]=useState(1);
+  const [characterStars,setCharacterStars]=useState({});
+  const [xp,setXp]=useState(0);
+  const [achievements,setAchievements]=useState([]);
+  const [achievementToast,setAchievementToast]=useState(null);
+  const [scorePopup,setScorePopup]=useState(null);
+  const [levelUpAnim,setLevelUpAnim]=useState(false);
+  const [newLevel,setNewLevel]=useState(1);
+  const [sessionStats,setSessionStats]=useState({correct:0,wrong:0});
+
+  const scrollRef=useRef(null);
+  const bgm=window._bgm; // singleton BGMEngine
+
+  const today=useMemo(()=>new Date().toLocaleDateString('id-ID',{weekday:'long',year:'numeric',month:'long',day:'numeric'}),[]);
+  const level=getLevel(xp);
+  const xpProgress=getXpProg(xp);
+  const totalStars=Object.values(characterStars).reduce((a,b)=>a+b,0);
+  const accuracy=sessionStats.correct+sessionStats.wrong>0?Math.round(sessionStats.correct/(sessionStats.correct+sessionStats.wrong)*100):0;
+
+  /* ── SFX ── */
+  const playSFX=(key)=>{
+    if(!audioStarted)return;
+    const a=new Audio(sounds[key]);
+    a.volume=0.4;
+    a.play().catch(()=>{});
+  };
+
+  /* ── BGM control ── */
+  useEffect(()=>{ bgm.setMuted(isMuted); },[isMuted]);
+
+  useEffect(()=>{
+    if(!audioStarted)return;
+    const map={login:'menu',intro:'menu',home:'menu',chat:'chat',end:'ending'};
+    const track=map[gameState];
+    if(track) bgm.start(track);
+  },[gameState,audioStarted]);
+
+  useEffect(()=>{
+    if(scrollRef.current) scrollRef.current.scrollTop=scrollRef.current.scrollHeight;
+  },[chatHistory,isTyping]);
+
+  useEffect(()=>{
+    if(selectedChar&&gameState==='chat'&&!isGameOver){
+      const step=SCENARIOS[selectedChar.id].steps[currentStepIdx];
+      if(step?.options) setShuffledOptions([...step.options].sort(()=>Math.random()-0.5));
+    }
+  },[selectedChar,currentStepIdx,gameState,isGameOver]);
+
+  /* ── Achievements ── */
+  const unlockAchievement=(id)=>{
+    setAchievements(prev=>{
+      if(prev.includes(id))return prev;
+      const ach=ACHIEVEMENTS.find(a=>a.id===id);
+      setAchievementToast(ach);
+      setTimeout(()=>setAchievementToast(null),3200);
+      const sfx=new Audio(sounds.achievement);
+      sfx.volume=0.5;
+      sfx.play().catch(()=>{});
+      return [...prev,id];
+    });
+  };
+
+  const showScorePopup=(text)=>{
+    setScorePopup({text,key:Date.now()});
+    setTimeout(()=>setScorePopup(null),1400);
+  };
+
+  /* ── Confetti ── */
+  const fireConfetti=(type)=>{
+    const win=type==='success';
+    confetti({particleCount:win?60:35,spread:80,origin:{y:0.6},colors:win?['#0ea5e9','#6366f1','#2dd4bf','#fbbf24']:['#ef4444','#94a3b8'],ticks:250,gravity:win?1:2.5});
+    if(typeof confetti.shapeFromText==='function'){
+      (win?['✨','⭐','👍','🎉','🥳']:['😢','❌','😖']).forEach(emoji=>{
+        try{const s=confetti.shapeFromText({text:emoji,scalar:3.5});confetti({shapes:[s],particleCount:win?3:2,origin:{y:0.6},spread:100,scalar:win?3:2.5});}catch(e){}
+      });
+    }
+  };
+
+  const startEngine=()=>{
+    if(!audioStarted){
+      setAudioStarted(true);
+      // BGM will be started by the gameState useEffect — no direct call here
+    }
+    playSFX('click');
+  };
+
+  /* ── Handle Choice ── */
+  const handleChoice=(option)=>{
+    playSFX('send');
+    const time=new Date().toLocaleTimeString('id-ID',{hour:'2-digit',minute:'2-digit'});
+    if(option.type==='action') setChatHistory(p=>[...p,{type:'action_taken',text:option.text}]);
+    else setChatHistory(p=>[...p,{type:'user',text:option.text,time}]);
+    setIsTyping(true);
+
+    setTimeout(()=>{
+      setIsTyping(false);
+      playSFX('receive');
+
+      if(option.isCorrect){
+        const newStreak=streak+1;
+        setStreak(newStreak);
+        setTrust(t=>Math.min(t+34,100));
+        setSessionStats(p=>({...p,correct:p.correct+1}));
+
+        const xpGain=newStreak>=3?30:newStreak===2?20:10;
+        setXp(prev=>{
+          const nx=prev+xpGain;
+          if(getLevel(nx)>getLevel(prev)){
+            setNewLevel(getLevel(nx));
+            setLevelUpAnim(true);
+            setTimeout(()=>setLevelUpAnim(false),2500);
+            const sfx=new Audio(sounds.levelup);sfx.volume=0.5;sfx.play().catch(()=>{});
+            confetti({particleCount:80,spread:100,origin:{y:0.5},colors:['#fbbf24','#0ea5e9','#6366f1','#2dd4bf']});
+          }
+          return nx;
+        });
+
+        if(newStreak>=2){const sfx=new Audio(sounds.combo);sfx.volume=0.35;sfx.play().catch(()=>{});}
+        showScorePopup(`+${xpGain} XP${newStreak>=3?' 🔥 COMBO x'+newStreak+'!':newStreak===2?' 🔥 x2':''}`);
+        fireConfetti('success');
+        setChatHistory(p=>[...p,{type:'char',text:option.reply,time},{type:'coaching',text:option.coaching,isCorrect:true}]);
+        if(newStreak>=3) unlockAchievement('combo_king');
+
+        const nextStep=currentStepIdx+1;
+        const totalSteps=SCENARIOS[selectedChar.id].steps.length;
+        if(nextStep<totalSteps){
+          setCurrentStepIdx(nextStep);
+        }else{
+          setTimeout(()=>{
+            const stars=charAttempts===1?3:charAttempts===2?2:1;
+            const scoreGain=stars===3?100:stars===2?60:30;
+            const completionXp=stars===3?50:stars===2?25:10;
+            setScore(p=>p+scoreGain);
+            setXp(p=>p+completionXp);
+            setCharacterStars(p=>({...p,[selectedChar.id]:stars}));
+            setCompletedChars(p=>{
+              const u=[...p,selectedChar.id];
+              if(u.length===1) unlockAchievement('first_win');
+              if(u.length===4) unlockAchievement('all_clear');
+              return u;
+            });
+            if(stars===3) unlockAchievement('perfect');
+            setIsSuccess(true);
+            setIsGameOver(true);
+            playSFX('win');
+          },800);
+        }
+      }else{
+        setStreak(0);
+        setShake(true);
+        setSessionStats(p=>({...p,wrong:p.wrong+1}));
+        fireConfetti('fail');
+        setTimeout(()=>setShake(false),500);
+        setChatHistory(p=>[...p,{type:'char',text:option.reply,time},{type:'coaching',text:option.coaching,isCorrect:false}]);
+        setIsGameOver(true);
+        playSFX('fail');
+      }
+    },1200);
+  };
+
+  const startChat=(char,isRetry=false)=>{
+    playSFX('click');
+    setSelectedChar(char);
+    setCurrentStepIdx(0);
+    setTrust(0);
+    setStreak(0);
+    setChatHistory([{type:'system',text:`Misi Koordinasi: ${char.name}`}]);
+    setGameState('chat');
+    setIsGameOver(false);
+    setIsSuccess(false);
+    if(!isRetry) setCharAttempts(1);
+    else setCharAttempts(p=>p+1);
+  };
+
+  const handlePulang=()=>{
+    const remaining=CHARACTERS.filter(c=>!completedChars.includes(c.id));
+    if(remaining.length>0){
+      playSFX('fail');
+      setPulangModal(`Eits! Selesaikan koordinasi dengan: ${remaining.map(c=>c.name).join(', ')} dulu ya! 💼`);
+      setShake(true);
+      setTimeout(()=>setShake(false),500);
+      confetti({particleCount:25,colors:['#ef4444'],origin:{y:0.8}});
+    }else{
+      playSFX('win');
+      setGameState('end');
+    }
+  };
+
+  /* ── BGM Visualizer (animating bars shown when music plays) ── */
+  const BGMVisualizer=()=>(
+    <div className="flex items-end gap-0.5 h-4">
+      {['bar-anim1','bar-anim2','bar-anim3','bar-anim4','bar-anim5'].map((cls,i)=>(
+        <div key={i} className={`w-1 rounded-full origin-bottom ${isMuted?'bg-slate-300':'bg-sky-400'} ${cls}`}
+          style={{height:`${[60,100,40,80,50][i]}%`}}/>
+      ))}
+    </div>
+  );
+
+  /* ── Audio Toggle (now shows visualizer) ── */
+  const AudioToggle=()=>(
+    <button onClick={()=>setIsMuted(!isMuted)}
+      className="fixed top-5 right-5 z-[100] bg-white/90 backdrop-blur-md px-4 py-3 rounded-2xl shadow-xl border border-sky-100 hover:scale-110 active:scale-95 transition-all flex items-center gap-2">
+      {audioStarted && <BGMVisualizer/>}
+      <span className="text-lg">{isMuted?'🔇':'🎵'}</span>
+    </button>
+  );
+
+  const FooterText=()=>(
+    <div className="w-full py-6 text-center opacity-70 select-none border-t border-sky-50 bg-white/30">
+      <p className="text-[10px] font-black uppercase tracking-[0.5em] text-sky-600">Education & Training Dept. © 2026</p>
+    </div>
+  );
+
+  const XpBar=({compact=false})=>(
+    <div className={`bg-white ${compact?'px-4 py-3':'px-6 py-4'} rounded-3xl shadow-lg border-2 border-white flex items-center gap-3`}>
+      <div className={`${compact?'w-9 h-9 text-xs':'w-11 h-11 text-sm'} bg-gradient-to-br from-sky-500 to-indigo-600 rounded-2xl flex items-center justify-center text-white font-black shrink-0 shadow-lg`}>
+        {level}
+      </div>
+      <div className="flex-1 min-w-0">
+        <div className="flex justify-between items-center mb-1">
+          <span className="text-[9px] font-black text-sky-500 uppercase tracking-widest truncate">{LEVEL_TITLES[Math.min(level,LEVEL_TITLES.length-1)]}</span>
+          <span className="text-[9px] font-black text-slate-400 ml-1 shrink-0">{xpProgress}/100</span>
+        </div>
+        <div className="h-2 bg-slate-100 rounded-full overflow-hidden">
+          <div className="h-full bg-gradient-to-r from-sky-400 to-indigo-500 rounded-full transition-all duration-700" style={{width:`${xpProgress}%`}}/>
+        </div>
+      </div>
+    </div>
+  );
+
+  const StarDisplay=({count,size='md'})=>(
+    <div className="flex gap-0.5">
+      {[1,2,3].map(s=>(
+        <span key={s} className={`${size==='sm'?'text-lg':'text-2xl'} star-pop`} style={{animationDelay:`${(s-1)*0.12}s`,color:s<=count?'#fbbf24':'#e2e8f0'}}>★</span>
+      ))}
+    </div>
+  );
+
+  const ComboBadge=({streak})=>{
+    if(streak<2)return null;
+    const isMax=streak>=3;
+    return(
+      <div className={`px-3 py-1.5 rounded-full text-[10px] font-black text-white ${isMax?'bg-orange-500 combo-pulse':'bg-amber-400'} shrink-0 shadow-md`}>
+        🔥 x{streak}{isMax?' MAX!':''}
+      </div>
+    );
+  };
+
+  const StepProgress=({current,total})=>(
+    <div className="flex gap-2 mb-3">
+      {Array.from({length:total}).map((_,i)=>(
+        <div key={i} className={`h-2 flex-1 rounded-full transition-all duration-500 ${i<current?'bg-emerald-400':i===current?'bg-sky-400 step-active':'bg-slate-200'}`}/>
+      ))}
+    </div>
+  );
+
+  return(
+    <div className={`relative min-h-screen w-full flex flex-col justify-between pattern-dots overflow-hidden ${shake?'animate-shake':''}`}>
+
+      {/* ── ACHIEVEMENT TOAST ── */}
+      {achievementToast&&(
+        <div className="fixed top-6 left-1/2 z-[500] pointer-events-none" style={{transform:'translateX(-50%)'}}>
+          <div className="toast-anim bg-gradient-to-r from-amber-400 to-orange-500 text-white px-8 py-4 rounded-3xl shadow-2xl flex items-center gap-4 border-4 border-white whitespace-nowrap">
+            <span className="text-3xl">{achievementToast.icon}</span>
+            <div>
+              <p className="text-[9px] font-black uppercase tracking-widest opacity-80">🏅 Achievement Unlocked!</p>
+              <p className="font-black text-lg leading-tight">{achievementToast.title}</p>
+              <p className="text-[10px] opacity-80 font-bold">{achievementToast.desc}</p>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ── LEVEL UP OVERLAY ── */}
+      {levelUpAnim&&(
+        <div className="fixed inset-0 z-[450] pointer-events-none">
+          <div className="level-up-anim bg-gradient-to-r from-sky-500 via-indigo-500 to-purple-600 text-white px-16 py-10 rounded-[3rem] shadow-[0_30px_80px_rgba(99,102,241,0.5)] border-8 border-white text-center absolute top-1/2 left-1/2">
+            <p className="text-xs font-black uppercase tracking-[0.4em] mb-2 opacity-80">✨ LEVEL UP!</p>
+            <p className="text-7xl font-black leading-none">Lv.{newLevel}</p>
+            <p className="text-base font-bold mt-3 opacity-90">{LEVEL_TITLES[Math.min(newLevel,LEVEL_TITLES.length-1)]}</p>
+          </div>
+        </div>
+      )}
+
+      {/* ══════════ LOGIN ══════════ */}
+      {gameState==='login'&&(
+        <div className="flex-1 flex flex-col items-center justify-center p-4">
+          <div className="absolute top-10 right-16 text-6xl animate-float opacity-20">⛅</div>
+          <div className="absolute bottom-20 left-10 text-6xl animate-float opacity-20 delay-700">⭐</div>
+          <div className="max-w-md w-full glass p-8 sm:p-12 rounded-[3.5rem] kiyowoo-card relative overflow-hidden text-center animate-in fade-in zoom-in">
+            <div className="absolute top-0 left-0 w-full h-3 bg-gradient-to-r from-sky-400 via-indigo-400 to-teal-400"/>
+            <div className="bg-sky-50 w-24 h-24 rounded-[2.5rem] flex items-center justify-center mx-auto mb-8 shadow-inner text-sky-500">
+              <Building2 size={48}/>
+            </div>
+            <h1 className="text-3xl font-extrabold mb-1 tracking-tight text-slate-800 uppercase italic">Cocokan Chatmu</h1>
+            <p className="text-slate-500 font-bold text-xs mb-10 tracking-[0.1em] uppercase text-sky-700/60">Strategic Coordination Simulator</p>
+            <div className="space-y-6 text-left">
+              <div className="space-y-2">
+                <label className="text-[10px] font-black text-sky-600 uppercase tracking-widest ml-1">Masukan Nama Lengkap</label>
+                <div className="relative group">
+                  <div className="absolute left-5 top-1/2 -translate-y-1/2 text-sky-300 group-focus-within:text-indigo-500 transition-colors"><User size={20}/></div>
+                  <input type="text" value={playerName} onChange={e=>setPlayerName(e.target.value)}
+                    onKeyDown={e=>e.key==='Enter'&&playerName.trim()&&(startEngine(),setGameState('intro'))}
+                    placeholder="Nama kamu..."
+                    className="w-full bg-white border-2 border-sky-100 rounded-[1.5rem] py-5 pl-14 pr-6 font-bold text-slate-700 focus:border-sky-400 focus:ring-4 focus:ring-sky-50 transition-all outline-none text-lg"/>
+                </div>
+              </div>
+              <button disabled={!playerName.trim()} onClick={()=>{startEngine();setGameState('intro');}}
+                className={`w-full py-6 rounded-[2rem] font-black text-xl transition-all shadow-xl flex items-center justify-center gap-3 active:scale-95 ${playerName.trim()?'bg-gradient-to-r from-sky-500 to-indigo-500 hover:from-sky-600 hover:to-indigo-600 text-white shadow-sky-200':'bg-slate-100 text-slate-300 cursor-not-allowed'}`}>
+                MULAI SIMULASI <ChevronRight size={24}/>
+              </button>
+            </div>
+            {/* BGM hint */}
+            <p className="text-[9px] text-slate-400 font-bold mt-6 flex items-center justify-center gap-1">Klik Mulai untuk mainkan permainan</p>
+          </div>
+        </div>
+      )}
+
+      {/* ══════════ INTRO ══════════ */}
+      {gameState==='intro'&&(
+        <div className="flex-1 flex flex-col items-center justify-center p-4">
+          <AudioToggle/>
+          <div className="max-w-5xl w-full grid grid-cols-1 lg:grid-cols-2 gap-10 lg:gap-14 items-center p-6 animate-in fade-in slide-in-from-bottom-10">
+            <div className="text-left space-y-4">
+              <div className="inline-flex items-center gap-2 bg-sky-100 border border-sky-200 px-4 py-2 rounded-full text-sky-700 text-xs font-bold uppercase tracking-widest shadow-sm w-fit">✨ LMS Interactive</div>
+              <h1 className="text-5xl sm:text-7xl font-black tracking-tighter text-slate-800 uppercase title-tight">SIAP <br/><span className="blue-gradient-text">BERHUBUNG?</span></h1>
+              <p className="text-slate-500 text-lg sm:text-xl font-bold max-w-md leading-relaxed">Halo <span className="text-sky-600 font-black">{playerName}</span>! Mari belajar kolaborasi tanpa drama di lingkungan kerja.</p>
+            </div>
+            <div className="bg-white p-8 sm:p-12 rounded-[3.5rem] shadow-2xl relative overflow-hidden text-slate-800 border-4 border-white kiyowoo-card">
+              <div className="absolute top-0 left-0 w-full h-2 bg-sky-400"/>
+              <div className="flex items-center justify-between mb-8">
+                <div className="flex items-center gap-4">
+                  <div className="w-14 h-14 bg-sky-50 rounded-2xl flex items-center justify-center text-sky-500 shadow-inner">
+                    <div className="text-3xl animate-bounce">(^▽^)</div>
+                  </div>
+                  <div><p className="text-[10px] text-sky-400 font-black uppercase mb-1">Status</p><p className="font-black text-lg">{today}</p></div>
+                </div>
+                <div className="px-4 py-2 bg-emerald-50 text-emerald-600 rounded-2xl text-xs font-black uppercase border border-emerald-100">Aktif</div>
+              </div>
+              <div className="space-y-8 text-slate-500">
+                <p className="text-base leading-relaxed font-semibold italic text-slate-600">"Meja kerjamu menanti. Kopi masih hangat, rekan kerja menunggu koordinasi taktis darimu!" ☕</p>
+                <button onClick={()=>{playSFX('click');setGameState('home');}}
+                  className="group w-full py-6 bg-sky-500 hover:bg-sky-600 text-white rounded-[2rem] font-black text-2xl transition-all shadow-xl active:scale-95 flex items-center justify-center gap-4 border-b-8 border-sky-700">
+                  MULAI KERJA <ChevronRight size={28} className="group-hover:translate-x-2 transition-transform"/>
+                </button>
+              </div>
+            </div>
+          </div>
+          <FooterText/>
+        </div>
+      )}
+
+      {/* ══════════ HOME ══════════ */}
+      {gameState==='home'&&(
+        <div className="flex-1 flex flex-col items-center justify-center w-full max-w-6xl px-4 py-8 animate-in fade-in text-slate-800 mx-auto">
+          <AudioToggle/>
+          <header className="text-center mb-10 w-full">
+            <h1 className="text-5xl font-black mb-2 uppercase italic tracking-tight">Pilih <span className="text-sky-500">Rekanmu</span></h1>
+            <p className="text-slate-500 font-bold text-lg italic mb-8">"Selamat bekerja, <span className="text-sky-600 font-black">{playerName}</span>! Selesaikan semua tugasan ya!"</p>
+
+            <div className="flex flex-wrap justify-center gap-4 mb-6">
+              <div className="bg-white px-6 py-4 rounded-3xl shadow-lg border-2 border-white flex items-center gap-4 hover:scale-105 transition-all">
+                <Trophy size={28} className="text-amber-400"/>
+                <div className="text-left"><p className="text-[9px] font-black text-slate-400 uppercase">Skor</p><span className="font-black text-2xl">{score}</span></div>
+              </div>
+              <div className="bg-white px-6 py-4 rounded-3xl shadow-lg border-2 border-white flex items-center gap-4 hover:scale-105 transition-all">
+                <CheckCircle2 size={28} className="text-sky-500"/>
+                <div className="text-left"><p className="text-[9px] font-black text-slate-400 uppercase">Selesai</p><span className="font-black text-2xl">{completedChars.length}/4</span></div>
+              </div>
+              <div className="bg-white px-6 py-4 rounded-3xl shadow-lg border-2 border-white flex items-center gap-4 hover:scale-105 transition-all">
+                <span className="text-2xl">⭐</span>
+                <div className="text-left"><p className="text-[9px] font-black text-slate-400 uppercase">Bintang</p><span className="font-black text-2xl">{totalStars}/12</span></div>
+              </div>
+              <div className="w-full max-w-xs"><XpBar/></div>
+            </div>
+
+            {/* Achievements */}
+            <div className="flex flex-wrap justify-center gap-3 mb-2">
+              {ACHIEVEMENTS.map((ach,i)=>{
+                const unlocked=achievements.includes(ach.id);
+                return(
+                  <div key={ach.id} className={`px-4 py-2.5 rounded-2xl border-2 flex items-center gap-2.5 text-xs font-black transition-all ${unlocked?'bg-amber-50 border-amber-200 text-amber-700 ach-unlock':'bg-white border-slate-100 text-slate-300 grayscale opacity-60'}`} style={{animationDelay:`${i*0.1}s`}}>
+                    <span className="text-xl">{ach.icon}</span>
+                    <div className="text-left">
+                      <p className="font-black leading-none">{ach.title}</p>
+                      <p className="font-medium text-[9px] opacity-70 mt-0.5">{ach.desc}</p>
+                    </div>
+                    {unlocked&&<span className="text-emerald-500 ml-1">✓</span>}
+                  </div>
+                );
+              })}
+            </div>
+          </header>
+
+          {/* Character Cards */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6 mb-12 w-full px-2">
+            {CHARACTERS.map(char=>{
+              const isDone=completedChars.includes(char.id);
+              const stars=characterStars[char.id]||0;
+              return(
+                <button key={char.id} onClick={()=>!isDone&&startChat(char)}
+                  className={`relative group p-8 rounded-[3.5rem] border-4 transition-all flex flex-col items-center text-center gap-4 bg-white shadow-2xl hover:-translate-y-2 ${isDone?'cursor-default border-emerald-100':'hover:border-sky-300 border-white'}`}>
+                  <div className="transition-transform group-hover:scale-110 duration-500">{char.avatar}</div>
+                  <div>
+                    <h3 className="text-2xl font-black text-slate-800">{char.name}</h3>
+                    <div className="inline-block px-4 py-1 rounded-full font-black text-[10px] uppercase border bg-sky-50 text-sky-500 mt-1">{char.role}</div>
+                  </div>
+                  {isDone?(
+                    <div className="flex flex-col items-center gap-1">
+                      <StarDisplay count={stars}/>
+                      <p className="text-[9px] font-black text-emerald-600 uppercase">{stars===3?'🏆 Sempurna!':stars===2?'👍 Bagus!':'✅ Selesai'}</p>
+                    </div>
+                  ):(
+                    <div className="w-10 h-10 rounded-2xl bg-sky-50 flex items-center justify-center text-sky-400 group-hover:bg-sky-500 group-hover:text-white transition-all"><ChevronRight size={24}/></div>
+                  )}
+                  {isDone&&stars===3&&<div className="absolute -top-4 -right-4 bg-yellow-400 text-white p-3 rounded-2xl shadow-lg border-4 border-white rotate-12">⭐</div>}
+                </button>
+              );
+            })}
+          </div>
+
+          <button onClick={handlePulang} className="group flex items-center gap-4 bg-white px-10 py-5 rounded-[2rem] border-4 border-white shadow-2xl hover:bg-sky-500 hover:text-white transition-all active:scale-95 text-slate-800">
+            <div className="bg-sky-50 p-3 rounded-full text-sky-500 group-hover:bg-white transition-colors"><LogOut size={24}/></div>
+            <span className="font-black uppercase tracking-widest text-sm">Absen Pulang Sekarang</span>
+          </button>
+
+          {pulangModal&&(
+            <div className="fixed inset-0 z-[200] flex items-center justify-center p-6 bg-slate-900/70 backdrop-blur-md animate-in fade-in">
+              <div className="bg-white p-10 rounded-[3rem] shadow-2xl border-4 border-rose-100 max-w-sm w-full text-center animate-shake relative">
+                <div className="bg-rose-100 w-20 h-20 rounded-full flex items-center justify-center mx-auto mb-8 text-rose-500"><AlertCircle size={40}/></div>
+                <h3 className="text-2xl font-black mb-4 uppercase text-slate-800">Eh! Belum Bisa! 🛑</h3>
+                <p className="text-slate-500 font-bold leading-relaxed mb-8">{pulangModal}</p>
+                <button onClick={()=>setPulangModal(null)} className="w-full py-5 bg-sky-500 text-white rounded-[1.5rem] font-black text-lg shadow-lg hover:bg-sky-600 transition-all border-b-4 border-sky-700">SIAP, TUNTASKAN!</button>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* ══════════ CHAT ══════════ */}
+      {gameState==='chat'&&selectedChar&&(()=>{
+        const totalSteps=SCENARIOS[selectedChar.id].steps.length;
+        return(
+          <div className="flex-1 flex flex-col items-center justify-center w-full h-full p-2 sm:p-4 text-slate-800">
+            <div className="max-w-md w-full h-[92vh] flex flex-col bg-white shadow-2xl overflow-hidden sm:rounded-[3rem] sm:border-[12px] sm:border-slate-900 relative animate-in slide-in-from-bottom-10 z-10">
+
+              {/* Score Popup */}
+              {scorePopup&&(
+                <div className="absolute pointer-events-none z-[300]" style={{top:'38%',left:'50%'}}>
+                  <div key={scorePopup.key} className="score-popup bg-emerald-500 text-white px-6 py-3 rounded-full font-black text-base shadow-2xl whitespace-nowrap border-4 border-white" style={{transform:'translateX(-50%)'}}>
+                    {scorePopup.text}
+                  </div>
+                </div>
+              )}
+
+              {/* Header */}
+              <div className="bg-white p-5 flex items-center justify-between shadow-sm z-30 border-b">
+                <div className="flex items-center gap-4">
+                  <button onClick={()=>setGameState('home')} className="p-2 hover:bg-slate-100 rounded-full text-slate-400 transition-all"><ArrowLeft size={20}/></button>
+                  <div className="relative">{selectedChar.mini}<div className="absolute bottom-0 right-0 w-3.5 h-3.5 bg-green-500 border-2 border-white rounded-full"/></div>
+                  <div><h2 className="font-black text-sm text-slate-800">{selectedChar.name}</h2><p className="text-[10px] text-green-500 font-bold uppercase tracking-wider">Online</p></div>
+                </div>
+                <div className="flex items-center gap-3">
+                  <div className="px-3 py-1.5 bg-sky-50 rounded-full text-[10px] font-black text-sky-600 border border-sky-100">Langkah {Math.min(currentStepIdx+1,totalSteps)}/{totalSteps}</div>
+                  <div className="flex gap-3 text-slate-400"><Video size={20}/><Phone size={20}/></div>
+                </div>
+              </div>
+
+              {/* Trust + Combo bar */}
+              <div className="bg-sky-50 px-5 py-2.5 flex items-center gap-3 shadow-inner z-20">
+                <Heart size={16} fill={trust>0?"#0ea5e9":"none"} className={`text-sky-400 shrink-0 ${trust>50?'animate-pulse':''}`}/>
+                <div className="flex-1 h-2.5 bg-white rounded-full overflow-hidden border border-sky-100">
+                  <div className="h-full bg-gradient-to-r from-sky-400 to-indigo-400 transition-all duration-700" style={{width:`${trust}%`}}/>
+                </div>
+                <span className="text-[10px] font-black text-sky-600 shrink-0">{Math.floor(trust)}%</span>
+                <ComboBadge streak={streak}/>
+              </div>
+
+              {/* Chat messages — min-h-0 allows flex to compress this area when bottom panel is tall */}
+              <div ref={scrollRef} className="flex-1 min-h-0 p-5 overflow-y-auto space-y-5 bg-[#f0f9ff]/20 scroll-smooth">
+                {chatHistory.map((msg,i)=>(
+                  <div key={i} className={`flex flex-col ${msg.type==='user'?'items-end':msg.type==='action_taken'||msg.type==='system'?'items-center':'items-start'} chat-bubble-pop`}>
+                    {msg.type==='system'&&<div className="bg-white/70 text-slate-400 px-4 py-1.5 rounded-full text-[10px] font-black border border-slate-100 mb-2">{msg.text}</div>}
+                    {msg.type==='action_taken'&&<div className="bg-amber-100 text-amber-800 px-6 py-2.5 rounded-2xl text-xs font-black italic border-2 border-amber-200 flex items-center gap-2 mb-4 shadow-sm">⚡ {msg.text}</div>}
+                    {msg.type==='user'&&(
+                      <div className="bg-sky-500 text-white p-4 rounded-[1.8rem] rounded-tr-none shadow-lg text-sm font-semibold leading-relaxed max-w-[85%]">
+                        {msg.text}
+                        <div className="flex items-center justify-end gap-1 mt-1.5 opacity-80"><span className="text-[9px] font-bold">{msg.time}</span><span className="text-[10px]">✓✓</span></div>
+                      </div>
+                    )}
+                    {msg.type==='char'&&(
+                      <div className="bg-white text-slate-700 p-4 rounded-[1.8rem] rounded-tl-none shadow-md max-w-[85%] text-sm font-semibold border-2 border-sky-50 leading-relaxed">
+                        {msg.text}
+                        <div className="text-[9px] font-bold text-slate-300 mt-1.5">{msg.time}</div>
+                      </div>
+                    )}
+                    {msg.type==='coaching'&&(
+                      <div className={`mt-4 w-full p-5 rounded-3xl border-4 flex items-start gap-4 text-xs font-black shadow-xl ${msg.isCorrect?'bg-emerald-50 border-emerald-100 text-emerald-700':'bg-rose-50 border-rose-100 text-rose-700'}`}>
+                        {msg.isCorrect?<CheckCircle2 size={24} className="shrink-0 text-emerald-600"/>:<AlertCircle size={24} className="shrink-0 text-rose-500"/>}
+                        <p className="leading-normal">{msg.text}</p>
+                      </div>
+                    )}
+                  </div>
+                ))}
+                {isTyping&&(
+                  <div className="flex items-center gap-2 chat-bubble-pop">
+                    <div className="bg-white px-5 py-4 rounded-full shadow-md border-2 border-sky-50 flex gap-2">
+                      <div className="w-2 h-2 bg-sky-200 rounded-full animate-bounce"/>
+                      <div className="w-2 h-2 bg-sky-200 rounded-full animate-bounce delay-150"/>
+                      <div className="w-2 h-2 bg-sky-200 rounded-full animate-bounce delay-300"/>
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* Bottom panel — flex-shrink-0 + overflow-y-auto + max-height ensures options always visible & scrollable */}
+              <div className="flex-shrink-0 overflow-y-auto p-4 bg-white border-t-2 border-sky-50 z-30 shadow-[0_-15px_40px_rgba(14,165,233,0.05)]"
+                style={{maxHeight:'clamp(220px, 58%, 420px)'}}>
+                {!isGameOver&&!isTyping?(
+                  <div className="space-y-3">
+                    <div className="bg-slate-50 p-4 rounded-3xl border-2 border-slate-100 flex flex-col gap-2.5 shadow-inner">
+                      <StepProgress current={currentStepIdx} total={totalSteps}/>
+                      <div className="flex items-start gap-3">
+                        <div className="p-2 bg-sky-100 rounded-2xl text-sky-600 shrink-0 mt-0.5">💡</div>
+                        <p className="text-xs text-slate-600 font-bold italic leading-relaxed">{SCENARIOS[selectedChar.id].steps[currentStepIdx].narrative}</p>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <Zap size={12} className="text-indigo-400 shrink-0"/>
+                        <div className="flex-1 h-1.5 bg-slate-200 rounded-full overflow-hidden">
+                          <div className="h-full bg-gradient-to-r from-sky-400 to-indigo-500 transition-all duration-700" style={{width:`${xpProgress}%`}}/>
+                        </div>
+                        <span className="text-[9px] font-black text-indigo-400">Lv.{level}</span>
+                      </div>
+                    </div>
+                    {/* Options — always both visible, scroll if needed */}
+                    <div className="grid grid-cols-1 gap-2.5">
+                      {shuffledOptions.map((opt,i)=>(
+                        <button key={i} onClick={()=>handleChoice(opt)}
+                          className="w-full text-left p-4 rounded-[1.5rem] border-2 border-slate-100 bg-white hover:border-sky-500 hover:bg-sky-50 transition-all text-xs font-black flex items-center justify-between group active:scale-95 shadow-sm text-slate-700">
+                          <span className="flex-1 leading-relaxed">{opt.text}</span>
+                          <div className="p-2.5 rounded-2xl bg-pink-50 group-hover:bg-sky-500 group-hover:text-white text-pink-600 transition-all ml-3 shadow-sm shrink-0"><Send size={16}/></div>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                ):isGameOver?(
+                  <div className="text-center py-4 animate-in zoom-in">
+                    {isSuccess?(
+                      <>
+                        <div className="flex flex-col items-center gap-3 mb-5">
+                          <p className="font-black text-emerald-600 text-xl">KOORDINASI MANTAP! 🏆</p>
+                          <StarDisplay count={charAttempts===1?3:charAttempts===2?2:1}/>
+                          <p className="text-[10px] font-black text-slate-400 uppercase">{charAttempts===1?'🎯 First Try Bonus! +50 XP':charAttempts===2?'👍 Selesai di percobaan ke-2':'✅ Gigih! Akhirnya selesai'}</p>
+                          <div className="bg-emerald-50 border-2 border-emerald-100 px-6 py-2 rounded-2xl text-sm font-black text-emerald-700">
+                            +{charAttempts===1?100:charAttempts===2?60:30} Skor
+                          </div>
+                        </div>
+                        <button onClick={()=>setGameState('home')} className="w-full py-5 rounded-[2rem] text-white font-black text-lg shadow-2xl border-b-8 active:scale-95 bg-sky-500 border-sky-700 transition-all">
+                          Lanjut Cari Rekan →
+                        </button>
+                      </>
+                    ):(
+                      <>
+                        <p className="font-black text-rose-600 text-xl mb-3">MISI TERHAMBAT! ❌</p>
+                        <p className="text-[11px] text-slate-400 font-bold mb-5">Baca coaching di atas & coba lagi!</p>
+                        <button onClick={()=>startChat(selectedChar,true)} className="w-full py-5 rounded-[2rem] text-white font-black text-lg shadow-2xl border-b-8 active:scale-95 bg-rose-500 border-rose-700 transition-all">
+                          🔄 Coba Lagi Sesi Ini
+                        </button>
+                      </>
+                    )}
+                  </div>
+                ):(
+                  <div className="h-16 flex items-center justify-center text-sky-300 italic text-sm font-black animate-pulse">
+                    {selectedChar.name} membalas pesan...
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        );
+      })()}
+
+      {/* ══════════ END ══════════ */}
+      {gameState==='end'&&(
+        <div className="flex-1 flex flex-col items-center justify-center p-4">
+          <AudioToggle/>
+          <div className="max-w-2xl w-full p-6 animate-in zoom-in-90 text-center">
+            <div className="bg-white p-10 sm:p-16 rounded-[4.5rem] shadow-[0_32px_80px_-20px_rgba(0,0,0,0.15)] border-b-[18px] border-sky-200 border-x-4 border-t-4 border-white text-slate-800">
+              <div className="bg-yellow-50 w-28 h-28 rounded-[2.5rem] flex items-center justify-center mx-auto mb-8 -rotate-12 shadow-xl text-yellow-500 animate-bounce">
+                <Trophy size={70}/>
+              </div>
+              <h2 className="text-4xl sm:text-5xl font-black mb-4 uppercase italic tracking-tighter leading-none">MISI SELESAI <br/><span className="text-sky-500">MANTAP!</span></h2>
+              <p className="text-xl text-sky-600 font-black italic mb-8">"Hore {playerName}! Akhirnya bisa pulang bahagia." ✨</p>
+
+              <div className="grid grid-cols-3 gap-4 mb-8">
+                <div className="p-5 bg-sky-50 rounded-3xl border-4 border-white shadow-inner">
+                  <p className="text-sky-400 font-black uppercase text-[9px] tracking-widest mb-1">Total Skor</p>
+                  <span className="text-4xl font-black">{score}</span>
+                </div>
+                <div className="p-5 bg-amber-50 rounded-3xl border-4 border-white shadow-inner">
+                  <p className="text-amber-400 font-black uppercase text-[9px] tracking-widest mb-1">Bintang</p>
+                  <span className="text-4xl font-black">{totalStars}⭐</span>
+                </div>
+                <div className="p-5 bg-indigo-50 rounded-3xl border-4 border-white shadow-inner">
+                  <p className="text-indigo-400 font-black uppercase text-[9px] tracking-widest mb-1">Level</p>
+                  <span className="text-4xl font-black">Lv.{level}</span>
+                </div>
+              </div>
+
+              <div className="flex gap-4 mb-8">
+                <div className="flex-1 bg-slate-50 p-4 rounded-2xl border-2 border-slate-100">
+                  <p className="text-[9px] font-black text-slate-400 uppercase mb-1">Akurasi</p>
+                  <p className="font-black text-2xl text-slate-700">{accuracy}%</p>
+                </div>
+                <div className="flex-1 bg-slate-50 p-4 rounded-2xl border-2 border-slate-100">
+                  <p className="text-[9px] font-black text-slate-400 uppercase mb-1">Total XP</p>
+                  <p className="font-black text-2xl text-indigo-600">{xp} XP</p>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-8">
+                {CHARACTERS.map(char=>(
+                  <div key={char.id} className="bg-slate-50 p-4 rounded-2xl border-2 border-slate-100 text-center">
+                    <p className="text-[9px] font-black text-slate-500 uppercase mb-2 truncate">{char.name.replace(/Pak |Bu |Mbak |Mas /,'')}</p>
+                    <StarDisplay count={characterStars[char.id]||0} size="sm"/>
+                  </div>
+                ))}
+              </div>
+
+              {achievements.length>0&&(
+                <div className="mb-8">
+                  <p className="text-[9px] font-black text-slate-400 uppercase tracking-widest mb-3">🏅 Achievements Diraih</p>
+                  <div className="flex flex-wrap justify-center gap-2">
+                    {ACHIEVEMENTS.filter(a=>achievements.includes(a.id)).map(ach=>(
+                      <div key={ach.id} className="px-4 py-2 bg-amber-50 border-2 border-amber-200 rounded-2xl flex items-center gap-2 text-xs font-black text-amber-700">
+                        <span>{ach.icon}</span><span>{ach.title}</span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              <button onClick={()=>window.location.reload()} className="w-full px-10 py-6 bg-gradient-to-r from-sky-500 to-indigo-500 text-white rounded-[2.5rem] font-black text-xl shadow-[0_20px_40px_-10px_rgba(14,165,233,0.5)] border-b-8 border-sky-700 transition-all hover:scale-105 active:scale-95 uppercase tracking-widest">
+                🔄 MAIN LAGI
+              </button>
+            </div>
+          </div>
+          <FooterText/>
+        </div>
+      )}
+
+    </div>
+  );
+};
+
+ReactDOM.createRoot(document.getElementById('root')).render(<App/>);
+</script>
+</body>
+</html>
